@@ -165,6 +165,7 @@ El robot "ve" la línea 153 mm por delante del eje. Por eso reacciona con antela
 | --- | --- |
 | Número | 2 |
 | Posición de la lente | x ≈ +161,5 mm; y = +28 mm (izquierdo) e y = −28 mm (derecho) |
+| Conexión (MCP3008) | **A0 / CH0** (izquierdo) y **A3 / CH3** (derecho) |
 | Separación centro a centro | 56 mm |
 | Orientación | Los dos en paralelo, mirando al frente (+X) |
 | Altura del centro sobre el suelo | ≈ 58 mm ⚠ |
@@ -206,6 +207,7 @@ Al girar sobre sí mismo, la parte delantera barre un círculo de unos 17 cm de 
 - [ ] Alto real de la cajita del motor. De él dependen la altura de los CNY70, la de los Sharp y la altura libre.
 - [ ] Vía real medida en el robot montado.
 - [ ] Modelo exacto de los Sharp y su rango.
+- [ ] Calibración propia del Sharp derecho (A3): mide distinto que el izquierdo y no coinciden por encima de ~16 cm (ver `conexiones_robot.md`).
 - [ ] Ancho de la línea de la pista.
 - [ ] Asignación de pines en la placa Bee.
 - [ ] Peso del robot montado (útil para estimar aceleraciones).

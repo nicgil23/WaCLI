@@ -15,6 +15,7 @@
 | [03_estructura_repositorio.md](./03_estructura_repositorio.md) | **Estructura del repositorio**: árbol de carpetas, responsabilidades de cada módulo, separación núcleo vs. código generado por IA y stack tecnológico recomendado. |
 | [04_diseno_cli_y_agente.md](./04_diseno_cli_y_agente.md) | **Diseño del CLI y operativa del Agente IA**: comandos, salidas JSON, códigos de error, telemetría compacta y ciclo de creación dinámica de comportamientos. |
 | [05_seguridad_y_roadmap.md](./05_seguridad_y_roadmap.md) | **Seguridad física, calibraciones pendientes y hoja de ruta**: protecciones obligatorias y plan de implementación incremental por fases. |
+| [06_control_velocidad.md](./06_control_velocidad.md) | **Control de velocidad de las ruedas**: lazo feedforward + PI, compensación de rozamiento y arranque automático, fallos, uso y pruebas en el robot. |
 
 ## Resumen del hardware objetivo
 

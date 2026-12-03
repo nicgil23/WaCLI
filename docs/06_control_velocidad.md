@@ -152,12 +152,34 @@ with Drive() as robot:
 - Otro lazo mantiene `(sL + sR) / 2 ≈ 0`: gira sobre su centro sin desplazarse.
 - **Girar sobre sí mismo cuesta mucho más que avanzar**: en marcha hace falta 0,8–1,0 de PWM (en recto, 0,3–0,5). Cuando las ruedas van en sentidos opuestos, el control usa `pivot_u_kinetic = 0,80`. Si no, al despegar bajaba la potencia y se volvía a clavar.
 - Si se queda fuera de tolerancia (1,5°) o se clava a mitad (`ATASCO`), repite con un nuevo empujón (hasta 4 intentos) mientras el intento anterior haya avanzado algo.
+- **Velocidad de giro: 60 °/s** (`TURN_SPEED`). A 90 °/s se pasaba y derrapaba más; los avances siguen a 200 mm/s.
+- **Centro del giro reforzado** (2026-12-03): en una patrulla de 20 giros, con el control del centro débil, la rueda izquierda hacía 98 mm y la derecha 68 (teórico 89): el robot se desplazaba ~15 mm al girar y el ángulo real variaba. Ahora `k_center = 5` con un límite que depende de la velocidad de giro, para no dejar una rueda casi parada.
+- **`turn_safe()`: giro con recuperación.** Si se atasca (p. ej. tocando un obstáculo), retrocede 5 cm y gira lo que falta, hasta 2 veces. Si aun así no gira, devuelve el fallo y la estrategia **no sigue como si hubiera girado**. Lo usan `explore()` y `scripts/patrulla.py`.
 
-### Calibración de la vía efectiva
+### Calibración de la vía efectiva: depende del SUELO
 
-Con la vía geométrica (141,5 mm), una vuelta de 360° según los encoders fue **~450° reales**. La vía efectiva calibrada es **113 mm** (`track_mm` en `config.py`). Incluye el error del CPR y cómo apoyan las ruedas al pivotar.
+Los encoders miden cuánto gira cada rueda, no cuánto derrapan. La **vía efectiva** (`track_mm`) convierte eso en grados reales e incluye el derrape, el error del CPR y cómo apoyan las ruedas: **cambia con el suelo** (y con la velocidad de giro). Con la vía geométrica (141,5 mm), una vuelta de 360° según los encoders fue ~450° reales.
 
-Para recalibrar: `python3 prueba_velocidad.py girar 360`, mirar cuánto gira de verdad y aplicar `vía_nueva = vía · ángulo_encoders / ángulo_real`.
+**Izquierda y derecha no derrapan igual**, así que cada suelo guarda una vía por lado (`track_izq_mm`, `track_der_mm`; `RobotConfig.track_for(ángulo)` elige la del giro). **Perfiles de suelo** en `suelos.json` (raíz del proyecto). `default_config()` carga el suelo `actual`, o el que diga la variable de entorno `WACLI_SUELO`:
+
+| Suelo | Vía efectiva | Cómo se midió |
+|---|---|---|
+| `casa` (actual) | **derecha 106 mm, izquierda 103 mm** | 2026-12-03, a 60 °/s. Derecha (4 × −90°): con 113 se pasó ~30°, con 104 corto ~20°, con 106 casi perfecto. Izquierda (4 × +90°), vía exacta deducida de cada prueba: 103,2 / 101,6 / 102,4 / 104,3 mm → media 103. **Confirmado: con 103 (izq.) y 106 (der.) las dos vueltas de 4 × 90° quedan mirando igual que al empezar** |
+| `casa_antiguo` | 113 mm | 2026-12-01, giros a 90 °/s y centro débil. Ya no se usa |
+| clase | **sin calibrar** | Con 113 mm giraba algo más de 90° |
+
+**Calibrar un suelo nuevo (1-2 minutos, hacerlo en clase y en la pista el día de la prueba):**
+
+```
+python3 ~/WaCLI/scripts/calibrar_giro.py --suelo clase                    # derecha y luego izquierda
+python3 ~/WaCLI/scripts/calibrar_giro.py --suelo clase --lado izquierda   # sólo un lado
+```
+
+Para cada lado hace 4 giros de 90°, preguntas cuántos grados se ha pasado (+) o quedado corto (−), recalcula `vía_nueva = vía · ángulo_encoders / ángulo_real`, repite para comprobar y guarda el suelo como actual. Con un error de vista de ±10° en 360° la vía queda a ±3 %.
+
+**Cuándo parar de ajustar:** en casa, cuatro calibraciones seguidas del lado izquierdo dieron vías exactas de 101,6 a 104,3 mm (±1 mm ≈ ±4-6° por vuelta, ±1,5° por giro de 90°). Por debajo de eso es derrape aleatorio: se toma la **media** de varias pruebas en vez de corregir con la última.
+
+**Límite de este método:** con encoders solo se corrige el error medio del suelo; el derrape que varía de un giro a otro no se ve. Para giros exactos en cualquier suelo haría falta un **giroscopio** (p. ej. MPU-6050, I2C): mide el giro real del chasis.
 
 ### Resultados en el suelo (2026-12-01)
 
@@ -172,6 +194,7 @@ Para recalibrar: `python3 prueba_velocidad.py girar 360`, mirar cuánto gira de 
 
 - `python3 prueba_velocidad.py recto 300 120`: avanza 300 mm a 120 mm/s (negativo = atrás).
 - `python3 prueba_velocidad.py girar 90 90`: gira 90° a 90 °/s (negativo = derecha). Muestra el ángulo de cada intento.
+- `python3 scripts/patrulla.py --segundos 150`: avanza, se para ante obstáculos (< 8 cm, confirmado parado) y gira 90° a la derecha sin parar; registra Sharp, CNY y encoders y analiza giros, avances y coherencia de los Sharp.
 
 ### Pendiente
 

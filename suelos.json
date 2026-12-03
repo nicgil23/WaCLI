@@ -1,0 +1,17 @@
+{
+  "actual": "casa",
+  "suelos": {
+    "casa": {
+      "track_mm": 106.0,
+      "fecha": "2026-12-03",
+      "nota": "Madera de casa, giros a 60 grados/s. DERECHA (4 giros de -90): con 113 se pasó ~30, con 104 corto ~20, con 106 casi perfecto. IZQUIERDA (4 giros de +90), vía exacta deducida de cada prueba: 106->103,2; 103,2->101,6; 101,6->102,4; 102->104,3. Media 103 (±1 mm = ±4-6 grados por vuelta: es el ruido del derrape). CONFIRMADO 2026-12-03: izquierda 103 -> 360,0 encoders, visto perfecto; derecha 106 -> 359,6 encoders, visto perfecto.",
+      "track_der_mm": 106.0,
+      "track_izq_mm": 103.0
+    },
+    "casa_antiguo": {
+      "track_mm": 113.0,
+      "fecha": "2026-12-01",
+      "nota": "Mismo suelo de casa, giros a 90 grados/s y control del centro débil (k_center 2). Ya no se usa."
+    }
+  }
+}

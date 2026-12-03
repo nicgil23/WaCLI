@@ -129,10 +129,12 @@ theta  += dtheta
 
 ## Sensores de línea CNY70
 
+> **Día de la prueba:** el robot tendrá que **seguir una línea negra sobre una plataforma blanca** con estos dos sensores. Umbrales oficiales (2026-12-03): derecho (A1) **380**, izquierdo (A2) **393**; por debajo = negro. Detalle en [conexiones_robot.md](./conexiones_robot.md).
+
 | Dato | Valor |
 | --- | --- |
 | Número | 2 |
-| Posición | x = +153,25 mm; y = +12 mm (izquierdo) e y = −12 mm (derecho) |
+| Posición | x = +153,25 mm; y = +12 mm (izquierdo, A2) e y = −12 mm (derecho, A1) |
 | Separación centro a centro | 24 mm |
 | Altura de la cara del sensor sobre el suelo | ≈ 3 mm ⚠ |
 | Orientación | Mirando hacia abajo, en el borde delantero |

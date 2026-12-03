@@ -412,7 +412,8 @@ def _acercar_una(robot, sharps, a, n=None):
                   f"vel {(vL + vR) / 2:5.0f} mm/s")
     izq, der = sharps.read_cm()
     print(f"  Sharp al empezar: izq {izq:.1f} cm, der {der:.1f} cm")
-    r = approach(robot, sharps, a.objetivo, a.vel, a.max, on_tick=tick)
+    r = approach(robot, sharps, a.objetivo, a.vel, a.max, on_tick=tick,
+                 valid_cm=getattr(a, "valido", None))
     print(f"  -> {r['result']}: queda a {r['final_cm']:.1f} cm (izq {r['final_izq_cm']:.1f}, "
           f"der {r['final_der_cm']:.1f}) | avanzó {r['distance_mm']:.0f} mm | rumbo {r['heading_deg']:+.1f}°")
     return r
@@ -422,11 +423,15 @@ def cmd_acercar(a):
     from wacli.core.drive import Drive
     from wacli.hal.pi_sharp import SharpPair
     confirmar(f"Robot EN EL SUELO: avanzará hasta {a.objetivo} cm de un obstáculo (máx. {a.max:.0f} mm). ¿Seguir?", a.y)
-    sharps = SharpPair()
+    sharps = SharpLog(SharpPair(), csv_por_defecto("acercar"))
+    if a.ambos:
+        sharps.s.enabled = (True, True)
     try:
         with Drive(CFG) as robot:
+            sharps.robot = robot
             try:
                 _acercar_una(robot, sharps, a)
+                sharps.resumen("acercamiento")
             except KeyboardInterrupt:
                 robot.emergency_stop()
                 print("\nParado.")
@@ -518,7 +523,107 @@ def cmd_frenada(a):
     decs = [d for *_, d in res if d != float("inf")]
     if decs:
         print(f"\nDeceleración media de frenada: {sum(decs) / len(decs):.0f} mm/s² "
-              f"(ApproachController supone 400)")
+              f"(ApproachController supone 340)")
+
+
+def cmd_explorar(a):
+    """Avanza hasta un obstáculo, se para del todo, gira 90° a la izquierda y sigue."""
+    from wacli.core.drive import Drive
+    from wacli.core.motion import explore
+    from wacli.hal.pi_sharp import SharpPair
+    confirmar(f"Robot EN EL SUELO: avanza hasta {a.objetivo} cm de cada obstáculo y gira "
+              f"{a.giro:+.0f}° ({a.obstaculos} obstáculos, máx. {a.max:.0f} mm por tramo). ¿Seguir?", a.y)
+
+    sharps = SharpLog(SharpPair(), csv_por_defecto("explorar"))
+
+    def ev(e):
+        if e["tipo"] == "avance":
+            print(f"[{e['n']}] avance: {e['result']} | queda a {e['final_cm']:.1f} cm "
+                  f"(izq {e['final_izq_cm']:.1f}, der {e['final_der_cm']:.1f}) | "
+                  f"{e['distance_mm']:.0f} mm | rumbo {e['heading_deg']:+.1f}° | "
+                  f"ruedas quietas: {'sí' if e['quieto'] else 'NO'}")
+            if e["result"] == "OBJETIVO":
+                print(f"      comprobación parado: {e['estatico_vistos']}/10 lecturas ven algo, "
+                      f"mediana {e['estatico_cm']:.1f} cm -> "
+                      f"{'OBSTÁCULO REAL, giro' if e['confirmado'] else 'FALSA ALARMA, sigo avanzando'}")
+            sharps.resumen(f"tramo {e['n']}")
+        else:
+            print(f"[{e['n']}] giro:   {e['result']} | {e['angle_deg']:+.1f}° "
+                  f"(error {e['error_deg']:+.1f}°, intentos {e['tries']}) | "
+                  f"ruedas quietas: {'sí' if e['quieto'] else 'NO'}")
+            sharps.resumen(None)          # descarta lo leído durante el giro
+
+    try:
+        with Drive(CFG) as robot:
+            sharps.robot = robot
+            try:
+                if a.retroceder:
+                    from wacli.core.motion import move_straight, wait_stopped
+                    move_straight(robot, -a.retroceder, 100.0)
+                    wait_stopped(robot)
+                explore(robot, sharps, a.objetivo, a.vel, a.giro, a.vel_giro, a.max,
+                        a.obstaculos, on_event=ev, valid_cm=a.valido)
+            except KeyboardInterrupt:
+                robot.emergency_stop()
+                print("\nParado.")
+    finally:
+        sharps.close()
+        print(f"Lecturas de los Sharp en {sharps.path}")
+
+
+class SharpLog:
+    """Envuelve SharpPair: cada lectura se guarda en CSV (ADC y cm de los dos sensores +
+    avance) y se imprime cada 0,2 s, para ver cuándo lee cada sensor y cuándo no."""
+
+    def __init__(self, sharps, path):
+        from wacli.hal.pi_sharp import adc_to_cm
+        self.s, self.path, self.conv = sharps, path, adc_to_cm
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        self.f = open(path, "w", newline="")
+        self.w = csv.writer(self.f)
+        self.w.writerow(["t", "avance_mm", "bruto_izq", "bruto_der", "adc_izq", "adc_der",
+                         "cm_izq", "cm_der"])
+        self.t0, self.t_print, self.robot, self.rows = time.monotonic(), -1.0, None, []
+
+    def reset(self):
+        self.s.reset()
+
+    def _avance(self):
+        if not self.robot:
+            return 0.0
+        e = self.robot.encoders
+        return (e[0].count + e[1].count) / 2 * CFG.mm_per_count
+
+    def read_cm(self):
+        bi, bd = self.s.read_raw()
+        ai, ad = self.s.filter((bi, bd))
+        ci, cd = self.conv(ai, self.s.tables[0]), self.conv(ad, self.s.tables[1])
+        t, av = time.monotonic() - self.t0, self._avance()
+        self.w.writerow([f"{t:.3f}", f"{av:.1f}", bi, bd, ai, ad, f"{ci:.1f}", f"{cd:.1f}"])
+        self.rows.append((av, ai, ad, ci, cd, bi, bd))
+        if t - self.t_print >= 0.2:
+            self.t_print = t
+            print(f"      {t:5.1f} s | izq bruto {bi:4.0f} filtr {ai:4.0f} {ci:5.1f} cm | "
+                  f"der bruto {bd:4.0f} filtr {ad:4.0f} {cd:5.1f} cm")
+        return self.s.mask((ci, cd))      # el robot sólo usa los sensores activados
+
+    def resumen(self, titulo):
+        rows, self.rows = self.rows, []
+        if not titulo or not rows:
+            return
+        n = len(rows)
+        print(f"   Sharp {titulo}: {n} lecturas")
+        for nombre, k in (("izq", 3), ("der", 4)):
+            ve = [r for r in rows if r[k] != float("inf")]
+            primero = f"primera detección a {ve[0][k]:.1f} cm (avance {ve[0][0]:.0f} mm)" if ve else "no vio nada"
+            brutos = [r[k + 2] for r in rows]
+            caidas = sum(b < 25 for b in brutos)
+            print(f"     {nombre}: ve algo el {100 * len(ve) / n:3.0f} % | {primero} | "
+                  f"bruto mín {min(brutos):.0f} máx {max(brutos):.0f} | caídas {100 * caidas / n:.0f} %")
+
+    def close(self):
+        self.f.close()
+        self.s.close()
 
 
 def csv_por_defecto(nombre):
@@ -572,6 +677,9 @@ def main():
     s.add_argument("--objetivo", type=float, default=8.0)
     s.add_argument("--vel", type=float, default=120.0)
     s.add_argument("--max", type=float, default=450.0, help="mm máximos sin ver nada")
+    s.add_argument("--valido", type=float, default=None,
+                   help="sólo parar si un sensor confirma el obstáculo a < VALIDO cm (3 lecturas)")
+    s.add_argument("--ambos", action="store_true", help="usar también el Sharp derecho")
     s.set_defaults(fn=cmd_acercar)
     s = sub.add_parser("lanzadera", help="acercarse -> girar 360 -> girar 180 -> repetir")
     s.add_argument("--objetivo", type=float, default=8.0)
@@ -580,6 +688,17 @@ def main():
     s.add_argument("--max", type=float, default=450.0, help="mm máximos sin ver nada")
     s.add_argument("--ciclos", type=int, default=4)
     s.set_defaults(fn=cmd_lanzadera)
+    s = sub.add_parser("explorar", help="avanza hasta un obstáculo, gira 90° a la izquierda y sigue")
+    s.add_argument("--objetivo", type=float, default=8.0)
+    s.add_argument("--vel", type=float, default=250.0, help="mm/s sin obstáculo")
+    s.add_argument("--giro", type=float, default=90.0, help="grados (+ = izquierda)")
+    s.add_argument("--vel-giro", dest="vel_giro", type=float, default=60.0)
+    s.add_argument("--max", type=float, default=1500.0, help="mm máximos sin ver nada")
+    s.add_argument("--obstaculos", type=int, default=4)
+    s.add_argument("--retroceder", type=float, default=0.0, help="mm hacia atrás antes de empezar")
+    s.add_argument("--valido", type=float, default=None,
+                   help="sólo parar si un sensor confirma el obstáculo a < VALIDO cm (3 lecturas)")
+    s.set_defaults(fn=cmd_explorar)
     s = sub.add_parser("marcha", help="suelo: rozamiento en marcha (empujón + PWM fijo, ida y vuelta)")
     s.add_argument("--min", type=float, default=0.35)
     s.add_argument("--max", type=float, default=0.75)

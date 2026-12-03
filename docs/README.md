@@ -26,5 +26,5 @@ Basado en [conexiones_robot.md](./conexiones_robot.md):
 - **Propiocepción**: 2 encoders en cuadratura (decodificación x4, ~1200 CPR provisional, rueda Ø 65 mm).
 - **Exterocepción (vía MCP3008 por SPI)**:
   - 1 sensor infrarrojo de distancia **Sharp GP2Y0A41SK0F** (rango fiable 4–25 cm, obstáculo < 10 cm).
-  - 2 sensores ópticos de suelo **CNY70** (detección de línea negra con umbral independiente por sensor).
+  - 2 sensores ópticos de suelo **CNY70** (detección de línea negra con umbral independiente por sensor). **El día de la prueba el robot debe seguir una línea negra sobre una plataforma blanca.**
 - **Actuadores futuros**: Zumbador (pendiente de confirmar pin/jumper seguro) y posibilidad de añadir sensores I2C (pines `B2/B3` libres).

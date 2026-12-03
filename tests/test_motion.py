@@ -215,3 +215,61 @@ class TestAcercarse(unittest.TestCase):
         razon, final, _ = acercar(r, SimSharps(r, 5.5))
         self.assertEqual(razon, "OBJETIVO")
         self.assertTrue(7.0 <= final <= 9.5, f"queda a {final:.1f} cm")   # mejor corto que chocar
+
+
+class TestDeteccionFiable(unittest.TestCase):
+    def test_lectura_falsa_suelta_no_para(self):
+        from wacli.core.motion import ApproachController
+        c = ApproachController(8.0, 250.0, v_min=50.0, max_mm=5000)
+        s = 0.0
+        for i in range(40):
+            d = 8.5 if i == 20 else math.inf          # un pico falso a 8,5 cm
+            s += 5.0
+            vL, vR, done = c.update(s, s, 0.02, d)
+            self.assertFalse(done, f"paró por una lectura suelta (i={i})")
+            self.assertGreater(min(vL, vR), 0)
+
+    def test_obstaculo_confirmado_para(self):
+        from wacli.core.motion import ApproachController
+        c = ApproachController(8.0, 120.0, v_min=50.0, max_mm=5000)
+        done = False
+        for i in range(10):
+            _, _, done = c.update(i * 1.0, i * 1.0, 0.02, 8.2)
+            if done:
+                break
+        self.assertTrue(done)
+        self.assertEqual(c.reason, "OBJETIVO")
+        self.assertGreaterEqual(i, ApproachController.CONFIRM_N - 1)
+
+
+class TestModoValido(unittest.TestCase):
+    """valid_cm (idea 1): lecturas lejanas sólo frenan; para sólo con 3 seguidas < valid_cm."""
+
+    def _ctrl(self):
+        from wacli.core.motion import ApproachController
+        return ApproachController(8.0, 200.0, v_min=50.0, max_mm=5000, valid_cm=8.0)
+
+    def test_lejos_frena_pero_no_para(self):
+        c = self._ctrl()
+        for i in range(30):
+            c.feed_sensors(15.0, math.inf)
+            vL, vR, done = c.update(i * 4.0, i * 4.0, 0.02, 15.0)
+            self.assertFalse(done)
+        self.assertLess((vL + vR) / 2, 200.0)        # ha frenado al verlo a 15 cm
+        self.assertGreater(min(vL, vR), 0)
+
+    def test_una_lectura_cerca_no_para(self):
+        c = self._ctrl()
+        for i, d in enumerate([math.inf, 6.0, math.inf, math.inf]):
+            c.feed_sensors(d, math.inf)
+            _, _, done = c.update(i * 4.0, i * 4.0, 0.02, d)
+            self.assertFalse(done)
+
+    def test_tres_cerca_mismo_sensor_para(self):
+        c = self._ctrl()
+        done = False
+        for i, d in enumerate([7.5, 7.4, 7.3]):
+            c.feed_sensors(d, math.inf)
+            _, _, done = c.update(i * 1.0, i * 1.0, 0.02, d)
+        self.assertTrue(done)
+        self.assertEqual(c.reason, "OBJETIVO")

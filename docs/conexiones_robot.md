@@ -75,8 +75,8 @@ Pines en numeración **BCM** (los terminales **Bxx** de la Bee).
 | Sensor | Canal MCP3008 | Alimentación |
 |---|---|---|
 | Sharp izquierdo (amarillo = Vo) | **A0 / CH0** | Rojo → **5 V**, negro → GND |
-| CNY70 izquierdo | **A1 / CH1** | 3,3 V |
-| CNY70 derecho | **A2 / CH2** | 3,3 V |
+| CNY70 derecho | **A1 / CH1** | 3,3 V |
+| CNY70 izquierdo | **A2 / CH2** | 3,3 V |
 | Sharp derecho (amarillo = Vo) | **A3 / CH3** | Rojo → **5 V**, negro → GND |
 
 - Jumpers del MCP3008: **J2, J11, J14, J18**. SPI activado.
@@ -85,7 +85,7 @@ Pines en numeración **BCM** (los terminales **Bxx** de la Bee).
 
 ### Cableado de cada CNY70 (red de resistencias de la Bee)
 
-| Pata CNY70 | Izquierdo | Derecho |
+| Pata CNY70 | Derecho (A1) | Izquierdo (A2) |
 |---|---|---|
 | A (LED +) | 3,3 V | 3,3 V |
 | C (colector) | 3,3 V | 3,3 V |
@@ -146,47 +146,50 @@ Periodo = 1.000.000 ns · `duty_cycle (ns) = % × 10.000`
 | `INVERTIR_ENC_IZQ` | `False` (cuenta + al avanzar) |
 | `INVERTIR_ENC_DER` | **`True`**: el derecho cuenta **al revés**. Al leerlo hay que cambiar el signo de sus cuentas y vueltas |
 
-### Sharp izquierdo (A0)
+### Sharp: calibración (2026-12-03)
 
-| Distancia | Tensión media | ADC |
-|---|---|---|
-| 4 cm | 2,340 V | 725 |
-| 5 cm | 2,025 V | 628 |
-| 10 cm | 1,115 V | 346 |
-| 15 cm | 0,625 V | 194 |
-| 20 cm | 0,539 V | 167 |
-| 25 cm | 0,482 V | 149 |
+Medida con `scripts/calibrar_sharp.py`: distancia desde la **lente**, mismo obstáculo plano, robot quieto y sin pilas de motor. Unos 2 s de lecturas en bruto por punto (≈ 24 000), sin filtros. La calibración anterior (solo el izquierdo, 6 puntos) **se descartó**: tenía errores (a 15 cm decía ADC 194 y son 228). El derecho no se había calibrado nunca.
 
-- Curva ajustada: **d = 10,41 · V^(−1,077)** (d en cm, V en voltios).
-- En código: interpolación lineal sobre la tabla. Aviso de obstáculo a **< 10 cm**.
-- No fiable por debajo de ~4 cm.
+| Distancia | Izq. mediana | Izq. V | Izq. desv. | Der. mediana | Der. V | Der. desv. | Der. p95 |
+|---|---|---|---|---|---|---|---|
+| 4 cm | 726 | 2,342 | 1,8 | 729 | 2,352 | 2,6 | 729 |
+| 5 cm | 665 | 2,145 | 1,4 | 677 | 2,184 | 5,9 | 694 |
+| 8 cm | 444 | 1,432 | 1,2 | 451 | 1,455 | 5,7 | 474 |
+| 10 cm | 352 | 1,135 | 1,8 | 365 | 1,177 | 6,0 | 388 |
+| 12 cm | 289 | 0,932 | 2,8 | 305 | 0,984 | 6,7 | 322 |
+| 15 cm | 228 | 0,736 | 2,5 | 240 | 0,774 | 11,0 | 265 |
+| 20 cm | 167 | 0,539 | 3,0 | 187 | 0,603 | 23,8 | 246 |
+| 24 cm | 138 | 0,445 | 4,3 | 158 | 0,510 | 25,6 | 222 |
+| 28 cm | 120 | 0,387 | 6,0 | 139 | 0,448 | 22,8 | 199 |
+| 32 cm | 96 | 0,310 | 8,2 | 121 | 0,390 | 24,2 | 186 |
+| 36 cm | 83 | 0,268 | 9,5 | 109 | 0,352 | 24,7 | 175 |
+| 40 cm | 71 | 0,229 | 9,9 | 103 | 0,332 | 23,2 | 163 |
 
-### Sharp derecho (A3)
+- En código: una tabla por sensor (`TABLE_IZQ`, `TABLE_DER` en `src/wacli/hal/pi_sharp.py`) con interpolación lineal. Por debajo del ADC de 40 cm = "no hay nada"; por debajo de 4 cm no es fiable.
+- **Izquierdo:** limpio en todo el rango (desviación ≤ 4 cuentas hasta 24 cm, ~10 a 36–40 cm). Distingue bien los puntos hasta ~32 cm; entre 36 y 40 cm ya se solapan.
+- **Derecho:** bien hasta 12 cm. **Desde 15 cm la dispersión es grande (23–26 cuentas) y solo hacia arriba** (hacia "más cerca"): a 20 cm, el 5 % de lecturas marcan ≈ 15 cm o menos. Son detecciones falsas de algo más cercano. Hipótesis: recibe luz que no es de su obstáculo (el LED del izquierdo, a 3 cm, o algo lateral). **Desactivado en el código** (`SharpPair.ENABLED`) hasta resolverlo: se sigue leyendo para el registro.
+- Interferencia entre sensores: en una medida de 5 s a 15 cm (`logs/ruido_sharp_15cm_20261203_151312.csv`) los picos de uno no coinciden en el tiempo con los del otro (correlación 0,04). Eso descarta una interferencia a pulsos, pero no una constante. Prueba pendiente: tapar el emisor de uno y ver si cambia la lectura del otro.
+- Lecturas con ADC < 25 (casi 0 V) son **caídas** de mal contacto o de alimentación, no medidas: se descartan y se mantiene el último valor bueno (como mucho 0,3 s). Quieto y sin pilas de motor no aparecen nunca; con pilas y en marcha sí, en los dos sensores. Revisar los conectores y poner un condensador de ≥ 10 µF entre VCC y GND de cada Sharp.
+- En marcha, el izquierdo puede marcar 18–24 cm de forma constante mientras el robot avanza: no es un obstáculo (no se acerca), probablemente ve el suelo. Comprobar que el sensor esté horizontal.
+- Color del obstáculo: el Sharp mide por triangulación y depende poco del color, pero el negro mate se vuelve ruidoso lejos y las superficies brillantes dan lecturas falsas. Calibrar con blanco o gris mate y comprobar con los obstáculos reales.
 
-**Pendiente de calibrar** (falta regla). Mientras tanto usa la tabla del izquierdo, y eso no es correcto.
+### CNY70: calibración oficial (2026-12-03)
 
-| Mismo objeto delante | ADC izquierdo | ADC derecho | Diferencia |
-|---|---|---|---|
-| ~8 cm | 416 | 446 | +7 % |
-| ~13 cm | 263 | 277 | +5 % |
-| ~14 cm | 222 | 240 | +8 % |
-| ~16 cm | 186 | 210 | +13 % |
+**Estos son los umbrales que se usan a partir de ahora.** Medidos con `scripts/calibrar_cny.py`: robot apoyado en sus ruedas (sensor a su altura real), luz normal de la habitación, 2 s por superficie (≈ 300 lecturas por sensor). Guardados en `cny_umbrales.json`; `scripts/ver_cny.py` los muestra en directo.
 
-- El derecho da siempre un ADC **más alto** que el izquierdo, y la diferencia crece con la distancia. Hay que hacerle **su propia tabla** (4, 5, 10, 15, 20, 25 cm), igual que la del izquierdo.
-- Hasta ~15 cm los dos coinciden (< 1 cm de diferencia). **Por encima de ~16 cm no coinciden**: la curva es muy plana (de 15 a 25 cm solo cambian ~45 cuentas de ADC) y cada sensor da entre 4 y 6,5 cm distinto.
-- Los dos sensores tienen **picos sueltos de ~725** (lectura de 4 cm) que no son reales. La mediana los filtra; no usar lecturas sueltas.
-- Prueba: `python3 test_sharp.py` en la Raspberry (`--continuo` para medir sin parar).
+| Sensor | Blanco | Negro | Contraste | **Umbral** | Suelo de casa (madera) |
+|---|---|---|---|---|---|
+| Derecho (A1) | 692 (2,23 V) | 69 (0,22 V) | 623 | **380** | 330 → NEGRO |
+| Izquierdo (A2) | 710 (2,29 V) | 76 (0,25 V) | 634 | **393** | 343 → NEGRO |
 
-### CNY70 (media de 100 lecturas, ADC 0–1023)
+- **Por debajo del umbral = NEGRO (sobre la línea).** Umbral = punto medio entre blanco y negro, uno por sensor.
+- Margen de unas 310 cuentas a cada lado: la dispersión de cada superficie es de ±1–2 cuentas, así que la clasificación es muy robusta.
+- **< 10 = sin señal**: LED apagado o cable suelto, no una medida (pasó el 2026-12-03 con el izquierdo por un cable mal puesto).
+- El suelo de madera de casa se ve como NEGRO: para probar el sigue líneas hace falta una superficie blanca.
+- La calibración anterior (2026-12-01: 970/486 y 842/321) se descartó: tenía los sensores con los nombres cambiados y otro montaje.
+- Calibrar siempre **con la misma luz con la que se va a usar** (la luz ambiente suma señal) y con el robot apoyado. La altura manda: a 2–3 mm del suelo rinde mucho más que a 5 mm. Recalibrar en la pista el día de la prueba.
 
-| Sensor | Blanco | Negro | Umbral |
-|---|---|---|---|
-| Izquierdo (A1) | 970,5 | 485,7 | **728,1** |
-| Derecho (A2) | 841,9 | 320,5 | **581,2** |
-
-- **Por debajo del umbral = sobre la línea negra.**
-- Usar un umbral **distinto para cada sensor**.
-- Cara del sensor a ~3 mm del suelo (rango útil 0–5 mm).
+**Objetivo del día de la prueba: sigue líneas de una línea negra sobre una plataforma blanca.** Los dos CNY70 (24 mm entre centros, 153 mm por delante del eje) son los sensores de ese modo.
 
 ---
 

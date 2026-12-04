@@ -535,6 +535,8 @@ def cmd_explorar(a):
               f"{a.giro:+.0f}° ({a.obstaculos} obstáculos, máx. {a.max:.0f} mm por tramo). ¿Seguir?", a.y)
 
     sharps = SharpLog(SharpPair(), csv_por_defecto("explorar"))
+    if a.ambos:
+        sharps.s.enabled = (True, True)
 
     def ev(e):
         if e["tipo"] == "avance":
@@ -698,6 +700,7 @@ def main():
     s.add_argument("--retroceder", type=float, default=0.0, help="mm hacia atrás antes de empezar")
     s.add_argument("--valido", type=float, default=None,
                    help="sólo parar si un sensor confirma el obstáculo a < VALIDO cm (3 lecturas)")
+    s.add_argument("--ambos", action="store_true", help="usar también el Sharp derecho")
     s.set_defaults(fn=cmd_explorar)
     s = sub.add_parser("marcha", help="suelo: rozamiento en marcha (empujón + PWM fijo, ida y vuelta)")
     s.add_argument("--min", type=float, default=0.35)

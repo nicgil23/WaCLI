@@ -1,6 +1,20 @@
 {
-  "actual": "casa",
+  "actual": "suelo_linea",
   "suelos": {
+    "suelo_linea": {
+      "track_mm": 106.0,
+      "fecha": "2026-12-04",
+      "nota": "Plataforma de madera del sigue líneas, giros a 60 grados/s. DERECHA (4 giros de -90): con 106 -> 357,6 encoders, corto ~4 (vía calculada 107,2); con 107,2 -> 354,4 encoders, visto perfecto. IZQUIERDA (4 giros de +90): con 106 -> 360,9 encoders, total exactamente 360 (algún giro suelto se pasaba un poco: ruido de cada giro).",
+      "track_der_mm": 107.2,
+      "track_izq_mm": 106.0
+    },
+    "suelo_clase": {
+      "track_mm": 106.0,
+      "fecha": "2026-12-04",
+      "nota": "Suelo de clase, giros a 60 grados/s. DERECHA (4 giros de -90): con 106 -> 359,5 encoders, visto perfecto a la primera. IZQUIERDA (4 giros de +90): con 103 -> 356,5 encoders, corto ~10 (vía calculada 106,0); con 106 -> 360,3 encoders, visto perfecto.",
+      "track_der_mm": 106.0,
+      "track_izq_mm": 106.0
+    },
     "casa": {
       "track_mm": 106.0,
       "fecha": "2026-12-03",

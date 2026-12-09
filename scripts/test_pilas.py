@@ -2,40 +2,46 @@
 """¿Se están agotando las pilas de los motores? Prueba en el suelo, sin lazo de velocidad.
 
 El robot no tiene medida de la tensión de las pilas, así que se mide su efecto en los motores
-y se compara con lo medido con PILAS NUEVAS el 2026-12-01 (docs/conexiones_robot.md):
+y se compara con lo medido con PILAS NUEVAS EN ESE MISMO SUELO:
 
   1. ARRANQUE: sube el PWM de las dos ruedas poco a poco (0,40 -> 1,00, +0,05 cada 0,3 s)
-     hasta que las dos se mueven. Con pilas nuevas arrancaba entre 0,55 y 0,75; con pilas
-     gastadas ni el 0,95 lo movía.
-  2. VELOCIDAD con PWM fijo (0,70 / 0,80 / 0,85 / 1,00): empujón de 0,15 s al 100 % para
-     despegar, 0,8 s al PWM de la prueba midiendo la velocidad de los últimos 0,4 s, y vuelta
-     marcha atrás igual para quedarse en el sitio. Con pilas nuevas: 0,70 -> ~165 mm/s,
-     0,80 -> ~279 mm/s, 0,85 -> ~300 mm/s.
+     hasta que las dos se mueven.
+  2. VELOCIDAD con PWM fijo (0,70 / 0,80 / 0,85 / 1,00 = potencia máxima): empujón de 0,15 s
+     al 100 % para despegar, 0,8 s al PWM de la prueba midiendo la velocidad de los últimos
+     0,4 s, y vuelta marcha atrás igual para quedarse en el sitio.
   3. Raspberry: `vcgencmd get_throttled` (si la Pi ha tenido baja tensión en su alimentación).
 
-Recorre como mucho ~30 cm hacia delante y vuelve. La referencia es de otro suelo (casa), así
-que diferencias de ±15 % son normales; por debajo del ~75 % de la referencia las pilas están
-bajas, por debajo del ~50 % hay que cambiarlas.
+REFERENCIA (pilas recién puestas):  python3 ~/WaCLI/scripts/test_pilas.py --referencia --suelo casa
+  Hace la medida DOS veces y guarda la media en suelos.json, en ese suelo ("pilas_nuevas").
+  No comprueba si las pilas son nuevas: se da por hecho (ejecútalo sólo justo tras cambiarlas).
+PRUEBA (cualquier otro momento):    python3 ~/WaCLI/scripts/test_pilas.py --suelo casa
+  Compara con la referencia de ese suelo (sin --suelo, el ACTUAL de suelos.json). Si el suelo
+  no tiene referencia, usa la del 2026-12-01 (pilas nuevas, suelo de casa) y lo avisa.
+  Veredicto con la media de las velocidades: >= 75 % de la referencia = BIEN, 50-75 % =
+  BAJANDO, < 50 % = AGOTADAS. El arranque más de 0,10 por encima de la referencia = pilas bajas.
 
-Uso (en la Raspberry, robot en el suelo con ~30 cm libres delante y detrás):
-    python3 ~/WaCLI/scripts/test_pilas.py
+Recorre como mucho ~30 cm hacia delante y vuelve (la referencia, dos veces).
+Uso: robot en el suelo con ~30 cm libres delante y detrás.
 """
+import argparse
 import csv
+import json
 import os
 import subprocess
 import sys
 import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
-from wacli.config import default_config  # noqa: E402
-from wacli.hal.pi_encoders import QuadratureEncoder  # noqa: E402
-from wacli.hal.pi_motors import Motor  # noqa: E402
+from wacli.config import RUTA_SUELOS, cargar_suelos, default_config  # noqa: E402
 
 RAIZ = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
-REF_VEL = {0.70: 165.0, 0.80: 279.0, 0.85: 300.0}     # mm/s, media de las dos ruedas, pilas nuevas
-REF_ARRANQUE = (0.55, 0.75)
-CFG = default_config()
-MPC = CFG.mm_per_count
+PWMS = (0.70, 0.80, 0.85, 1.00)
+# Referencia de reserva (pilas nuevas, suelo de casa, 2026-12-01): sólo si el suelo no tiene la suya
+REF_DEFECTO = {"fecha": "2026-12-01 (valores de reserva, suelo de casa)", "arranque_pwm": 0.65,
+               "vel_mm_s": {"0.70": 165.0, "0.80": 279.0, "0.85": 300.0}}
+MARGEN_ARRANQUE = 0.10
+CFG = None
+MPC = None
 
 
 def throttled():
@@ -102,35 +108,119 @@ def tramo(motors, encs, u, signo, log, t0):
     return v
 
 
+def medir(motors, encs, log, t0, vuelta):
+    """Una pasada completa: (pwm de arranque o None, {pwm: (v_adelante[izq, der], v_atras[izq, der])})."""
+    resultados = {}
+    print(f"\n[{vuelta}] 1) Arranque (subiendo PWM poco a poco)...")
+    u_arr = arranque(motors, encs, log, t0)
+    print(f"   arranca a PWM {u_arr:.2f}" if u_arr else "   NO arranca ni al 100 %")
+    time.sleep(0.5)
+    if u_arr:                                   # vuelve atrás lo que haya avanzado al arrancar
+        tramo(motors, encs, 0.7, -1, log, t0)
+    print(f"[{vuelta}] 2) Velocidad con PWM fijo...")
+    for u in PWMS:
+        ade = tramo(motors, encs, u, 1, log, t0)
+        time.sleep(0.3)
+        atr = tramo(motors, encs, u, -1, log, t0)
+        time.sleep(0.3)
+        resultados[u] = (ade, atr)
+        print(f"   PWM {u:.2f}: adelante izq {ade[0]:5.0f} der {ade[1]:5.0f} | "
+              f"atrás izq {atr[0]:5.0f} der {atr[1]:5.0f} mm/s")
+    return u_arr, resultados
+
+
+def referencia_de(pasadas):
+    """Media de varias pasadas -> referencia para suelos.json (velocidades adelante)."""
+    arr = [u for u, _ in pasadas if u is not None]
+    vel, por_rueda = {}, {}
+    for u in PWMS:
+        izq = [r[u][0][0] for _, r in pasadas if u in r]
+        der = [r[u][0][1] for _, r in pasadas if u in r]
+        if izq:
+            mi, md = sum(izq) / len(izq), sum(der) / len(der)
+            vel[f"{u:.2f}"] = round((mi + md) / 2, 1)
+            por_rueda[f"{u:.2f}"] = [round(mi, 1), round(md, 1)]
+    return {"fecha": time.strftime("%Y-%m-%d %H:%M"), "pasadas": len(pasadas),
+            "arranque_pwm": round(sum(arr) / len(arr), 3) if arr else None,
+            "vel_mm_s": vel, "vel_izq_der_mm_s": por_rueda}
+
+
+def veredicto(u_arr, resultados, ref):
+    """Líneas del resultado y la media en % de la referencia (None si no hay con qué comparar)."""
+    lineas, notas = [], []
+    ref_arr = ref.get("arranque_pwm")
+    if u_arr is None:
+        lineas.append("Arranque: NO arranca ni al 100 %  ->  pilas AGOTADAS (o algo bloquea las ruedas)")
+        notas.append(0.0)
+    elif ref_arr is not None:
+        ok = ("normal" if u_arr <= ref_arr + MARGEN_ARRANQUE
+              else ("alto: pilas bajas" if u_arr < 0.95 else "muy alto: pilas agotadas"))
+        lineas.append(f"Arranque: a PWM {u_arr:.2f} (pilas nuevas {ref_arr:.2f}) -> {ok}")
+    por_rueda = ref.get("vel_izq_der_mm_s", {})
+    for clave, v_ref in ref.get("vel_mm_s", {}).items():
+        u = float(clave)
+        if u not in resultados or not v_ref:
+            continue
+        ade = resultados[u][0]
+        pct = 100 * (sum(ade) / 2) / v_ref
+        notas.append(pct)
+        extra = ""
+        if clave in por_rueda and all(por_rueda[clave]):
+            pi, pd = (100 * ade[k] / por_rueda[clave][k] for k in (0, 1))
+            extra = f"  (izq {pi:3.0f} %, der {pd:3.0f} %)"
+        nombre = "PWM 1,00 (máx.)" if u == 1.0 else f"PWM {u:.2f}"
+        lineas.append(f"{nombre}: {sum(ade) / 2:4.0f} mm/s adelante (pilas nuevas {v_ref:.0f}) -> {pct:3.0f} %{extra}")
+    media = sum(notas) / len(notas) if notas else None
+    if media is not None:
+        if media >= 75:
+            txt = "las pilas están BIEN"
+        elif media >= 50:
+            txt = "las pilas están BAJANDO: aguantan, pero el robot tiene menos fuerza (más atascos al girar)"
+        else:
+            txt = "las pilas están AGOTADAS: cámbialas"
+        lineas.append(f"\nMedia {media:.0f} % de la referencia con pilas nuevas -> {txt}")
+    return lineas, media
+
+
 def main():
-    print("Prueba de pilas: el robot avanzará y retrocederá hasta ~30 cm varias veces.")
+    global CFG, MPC
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--suelo", default=None, help="suelo de suelos.json (por defecto el ACTUAL)")
+    ap.add_argument("--referencia", action="store_true",
+                    help="PILAS NUEVAS: medir (2 pasadas) y guardar como referencia de ese suelo")
+    a = ap.parse_args()
+    datos = cargar_suelos()
+    suelo = a.suelo or datos.get("actual")
+    if suelo not in datos.get("suelos", {}):
+        sys.exit(f"El suelo '{suelo}' no está en suelos.json: calibra antes sus giros o elige otro.")
+    os.environ["WACLI_SUELO"] = suelo
+    CFG = default_config()
+    MPC = CFG.mm_per_count
+    ref = datos["suelos"][suelo].get("pilas_nuevas")
+    from wacli.hal.pi_encoders import QuadratureEncoder
+    from wacli.hal.pi_motors import Motor
+
+    pasadas_n = 2 if a.referencia else 1
+    if a.referencia:
+        print(f"REFERENCIA CON PILAS NUEVAS en el suelo '{suelo}': {pasadas_n} pasadas; el robot avanzará "
+              "y retrocederá hasta ~30 cm varias veces.")
+    else:
+        print(f"Prueba de pilas en el suelo '{suelo}': el robot avanzará y retrocederá hasta ~30 cm varias veces.")
     print(f"Raspberry: {throttled()}")
     os.makedirs(os.path.join(RAIZ, "logs"), exist_ok=True)
-    ruta = os.path.abspath(os.path.join(RAIZ, "logs", time.strftime("pilas_%Y%m%d_%H%M%S.csv")))
+    ruta = os.path.abspath(os.path.join(RAIZ, "logs", time.strftime(
+        ("pilas_ref_" if a.referencia else "pilas_") + "%Y%m%d_%H%M%S.csv")))
     motors = [Motor(w.motor, CFG.pwm_freq_hz) for w in (CFG.left, CFG.right)]
     encs = [QuadratureEncoder(w.encoder) for w in (CFG.left, CFG.right)]
-    resultados = {}
-    u_arr = None
+    pasadas = []
     try:
         with open(ruta, "w", newline="", encoding="utf-8") as f:
             log = csv.writer(f)
             log.writerow(["t_s", "fase", "pwm", "cuentas_izq_0.3s", "cuentas_der_0.3s", "v_izq_mm_s", "v_der_mm_s"])
             t0 = time.monotonic()
-            print("\n1) Arranque (subiendo PWM poco a poco)...")
-            u_arr = arranque(motors, encs, log, t0)
-            time.sleep(0.5)
-            # vuelve atrás lo que haya avanzado al arrancar
-            if u_arr:
-                tramo(motors, encs, 0.7, -1, log, t0)
-            print("2) Velocidad con PWM fijo...")
-            for u in (0.70, 0.80, 0.85, 1.00):
-                ade = tramo(motors, encs, u, 1, log, t0)
-                time.sleep(0.3)
-                atr = tramo(motors, encs, u, -1, log, t0)
-                time.sleep(0.3)
-                resultados[u] = (ade, atr)
-                print(f"   PWM {u:.2f}: adelante izq {ade[0]:5.0f} der {ade[1]:5.0f} | "
-                      f"atrás izq {atr[0]:5.0f} der {atr[1]:5.0f} mm/s")
+            for n in range(1, pasadas_n + 1):
+                pasadas.append(medir(motors, encs, log, t0, n))
+                time.sleep(0.5)
     except KeyboardInterrupt:
         print("\nInterrumpido.")
     finally:
@@ -141,30 +231,33 @@ def main():
 
     print("\n================ RESULTADO ================")
     print(f"Raspberry: {throttled()}")
-    notas = []
-    if u_arr is None:
-        print("Arranque: NO arranca ni al 100 %  ->  pilas AGOTADAS (o algo bloquea las ruedas)")
-        notas.append(0.0)
-    else:
-        ok = "normal" if u_arr <= REF_ARRANQUE[1] else ("alto: pilas bajas" if u_arr < 0.95 else "muy alto: pilas agotadas")
-        print(f"Arranque: a PWM {u_arr:.2f} (pilas nuevas {REF_ARRANQUE[0]:.2f}-{REF_ARRANQUE[1]:.2f}) -> {ok}")
-    for u, ref in REF_VEL.items():
-        if u in resultados:
-            ade = sum(resultados[u][0]) / 2
-            pct = 100 * ade / ref
-            notas.append(pct)
-            print(f"PWM {u:.2f}: {ade:4.0f} mm/s adelante (pilas nuevas ~{ref:.0f}) -> {pct:3.0f} %")
-    if 1.00 in resultados:
-        print(f"PWM 1,00: {sum(resultados[1.00][0]) / 2:4.0f} mm/s adelante (velocidad máxima ahora)")
-    if notas:
-        media = sum(notas) / len(notas)
-        if media >= 75:
-            veredicto = "las pilas están BIEN"
-        elif media >= 50:
-            veredicto = "las pilas están BAJANDO: aguantan, pero el robot tiene menos fuerza (más atascos al girar)"
+    if a.referencia:
+        completas = [p for p in pasadas if len(p[1]) == len(PWMS)]
+        if not completas:
+            print("Ninguna pasada completa: NO se guarda la referencia.")
         else:
-            veredicto = "las pilas están AGOTADAS: cámbialas"
-        print(f"\nMedia {media:.0f} % de la referencia con pilas nuevas -> {veredicto}")
+            nueva = referencia_de(completas)
+            datos = cargar_suelos()                       # releer por si ha cambiado mientras tanto
+            datos["suelos"][suelo]["pilas_nuevas"] = nueva
+            with open(RUTA_SUELOS, "w", encoding="utf-8") as f:
+                json.dump(datos, f, indent=2, ensure_ascii=False)
+            print(f"Referencia de PILAS NUEVAS guardada en el suelo '{suelo}' ({len(completas)} pasadas):")
+            print(f"  arranque a PWM {nueva['arranque_pwm']}" if nueva["arranque_pwm"] else "  arranque: -")
+            for k, v in nueva["vel_mm_s"].items():
+                iz, de = nueva["vel_izq_der_mm_s"][k]
+                print(f"  PWM {k}: {v:5.0f} mm/s (izq {iz:.0f}, der {de:.0f})"
+                      + ("   <- potencia máxima" if k == "1.00" else ""))
+            if ref:
+                print(f"  (sustituye a la del {ref.get('fecha', '?')})")
+    elif pasadas:
+        if not ref:
+            print(f"AVISO: el suelo '{suelo}' no tiene referencia de pilas nuevas; comparo con la de reserva "
+                  f"del {REF_DEFECTO['fecha']}. Con pilas nuevas: Calibración -> Pilas nuevas.")
+        else:
+            print(f"Referencia: pilas nuevas en '{suelo}' el {ref.get('fecha', '?')}")
+        u_arr, resultados = pasadas[0]
+        lineas, _ = veredicto(u_arr, resultados, ref or REF_DEFECTO)
+        print("\n".join(lineas))
     print(f"CSV: {ruta}")
 
 

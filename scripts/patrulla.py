@@ -80,7 +80,7 @@ def main():
     ap.add_argument("--retroceso", type=float, default=30.0)
     a = ap.parse_args()
 
-    sharps = SharpPair()                  # decide sólo el izquierdo (ENABLED); el registro lee los dos
+    sharps = SharpPair()                  # decide con los dos (equivalentes desde 2026-12-09)
     eventos = []
     mpc, track = CFG.mm_per_count, CFG.track_mm
     print(f"Patrulla {a.segundos:.0f} s: avanza a {a.vel:.0f} mm/s, obstáculo válido < {a.valido:g} cm, "

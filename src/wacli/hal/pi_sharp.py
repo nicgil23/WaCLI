@@ -45,9 +45,11 @@ class SharpPair:
     bueno hasta `hold_s`, y aplica una mediana temporal de las `window` últimas lecturas
     (cada llamada es una lectura: a 50 Hz, window=3 son ~40 ms) para quitar picos sueltos."""
 
-    # El derecho (A3) da caídas y medidas falsas: desactivado hasta arreglar su conexión.
-    # Desactivado = se sigue leyendo (para el registro) pero read_cm devuelve inf.
-    ENABLED = (True, False)
+    # Los dos activados y equivalentes desde el 2026-12-09 (cable del derecho cambiado). Parado,
+    # ante el mismo objeto a ~15 cm: izq 15,3 cm (desv. 6 ADC), der 14,4 cm (desv. 10 ADC), sin
+    # caídas ni saturaciones en ninguno. Antes el derecho (A3) daba caídas y medidas falsas y
+    # estaba desactivado. Desactivar un sensor = se sigue leyendo pero read_cm devuelve inf.
+    ENABLED = (True, True)
 
     def __init__(self, channels=(0, 3), tables=(TABLE_IZQ, TABLE_DER), samples=3, window=3, hold_s=0.3,
                  enabled=ENABLED):

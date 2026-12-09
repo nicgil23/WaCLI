@@ -73,6 +73,10 @@ class ControlConfig:
     # Girar sobre sí mismo (ruedas en sentidos opuestos) arrastra las ruedas de lado: en marcha
     # hace falta ~0,8-1,0 de PWM (medido el 2026-12-01) en vez de 0,3-0,5 en recto.
     pivot_u_kinetic: float = 0.80
+    # Velocidad mínima de cada rueda al girar sobre sí mismo (TurnController). A 50 mm/s el
+    # rozamiento de arrastre lateral la para al final de cada giro y salta el empujón de arranque
+    # (tirones, reintentos, ATASCO: calibración del 2026-12-08). tesoro.py la sube con --vel-min-giro.
+    pivot_v_min_mm_s: float = 50.0
     # Protecciones (docs/05_seguridad_y_roadmap.md)
     stall_time_s: float = 1.5          # sin cuentas con PWM >= u_kinetic -> ATASCO
     mismatch_time_s: float = 0.3       # gira al revés de lo mandado -> DIRECCION
@@ -87,6 +91,14 @@ class RobotConfig:
     pwm_freq_hz: int = 1000
     wheel_diameter_mm: float = 65.0
     cpr: float = 1200.0                # cuentas x4 por vuelta de rueda (PROVISIONAL: el real es algo menor)
+    # Distancia REAL por cada mm que dicen los encoders (mm_per_count usa el CPR provisional).
+    # Medido 2026-12-08 con cinta: `prueba_velocidad.py recto 1000` -> 1003 mm según encoders,
+    # 1460 mm reales -> 1,456. Sólo lo usan la odometría y la navegación (tesoro.py): el lazo de
+    # velocidad, los giros (vía efectiva) y el sigue líneas se calibraron en "mm de encoder" y
+    # siguen igual. Se puede cambiar por suelo con "escala_distancia" en suelos.json.
+    # Comprobado 2026-12-08 con la escala 1,456: `recto 1000` (687 mm de encoder) recorrió 103 cm
+    # reales -> 1,456 · 1,03 = 1,500.
+    distance_scale: float = 1.500
     # Vía EFECTIVA para girar (calibrada, no la geométrica de 141,5 mm): con 141,5 una vuelta
     # de 360° según encoders fue ~450° reales (2026-12-01). 141,5 · 359,3 / 450 ≈ 113.
     # Incluye el error del CPR y cómo apoyan las ruedas al pivotar. Recalibrar con `girar 360`.
@@ -173,5 +185,6 @@ def aplicar_suelo(cfg: "RobotConfig") -> "RobotConfig":
         cfg.track_mm = float(perfil.get("track_mm", cfg.track_mm))
         cfg.track_izq_mm = perfil.get("track_izq_mm")
         cfg.track_der_mm = perfil.get("track_der_mm")
+        cfg.distance_scale = float(perfil.get("escala_distancia", cfg.distance_scale))
         cfg.floor = nombre
     return cfg

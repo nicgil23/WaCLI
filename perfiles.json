@@ -1,0 +1,47 @@
+{
+  "_nota": "Perfiles de parámetros que el cliente (scripts/cliente.py) pasa a cada programa. 'args' = argumentos de línea de órdenes del script. 'normal' son los valores por defecto ya probados; el resto son extrapolaciones SIN PROBAR (ajustadlas en la pista desde el cliente: Ajustes -> Editar perfiles).",
+  "sigue_lineas": {
+    "parametros": {
+      "--vel": "velocidad en curvas (mm/s)",
+      "--vel-recta": "velocidad máxima en rectas (mm/s)",
+      "--accel-recta": "aceleración al entrar en recta (mm/s²)",
+      "--kp": "Kp del PID (mm/s por unidad de error)",
+      "--kd": "Kd del PID",
+      "--frenar": "frenado en curva (0 = nada, 1 = se para con error máximo)",
+      "--giro-busqueda": "velocidad de giro buscando la línea perdida (°/s)"
+    },
+    "perfiles": {
+      "1-muy-seguro": {"desc": "muy lento: pista nueva o se sale mucho (sin probar)",
+                       "args": {"--vel": 60, "--vel-recta": 80, "--accel-recta": 200, "--kp": 70, "--kd": 8, "--frenar": 0.4, "--giro-busqueda": 50}},
+      "2-seguro": {"desc": "algo más lento que el normal (sin probar)",
+                   "args": {"--vel": 80, "--vel-recta": 110, "--accel-recta": 250, "--kp": 80, "--kd": 9, "--frenar": 0.35, "--giro-busqueda": 55}},
+      "3-normal": {"desc": "valores por defecto, PROBADOS",
+                   "args": {"--vel": 100, "--vel-recta": 140, "--accel-recta": 300, "--kp": 90, "--kd": 10, "--frenar": 0.3, "--giro-busqueda": 65}},
+      "4-rapido": {"desc": "ligeramente más rápido (sin probar)",
+                   "args": {"--vel": 120, "--vel-recta": 170, "--accel-recta": 350, "--kp": 100, "--kd": 12, "--frenar": 0.3, "--giro-busqueda": 75}},
+      "5-muy-rapido": {"desc": "mucho más rápido: sólo en pista conocida (sin probar)",
+                       "args": {"--vel": 140, "--vel-recta": 210, "--accel-recta": 400, "--kp": 110, "--kd": 14, "--frenar": 0.25, "--giro-busqueda": 85}}
+    }
+  },
+  "tesoro": {
+    "parametros": {
+      "--vel": "velocidad en recta (mm/s reales)",
+      "--espera": "segundos esperando a que un obstáculo se aparte (otro robot)",
+      "--parada-cm": "distancia a la que para ante un obstáculo (cm)",
+      "--frenado-cm": "distancia desde la que empieza a frenar (cm)",
+      "--margen-lateral-mm": "holgura entre el lateral y el obstáculo al rodearlo (mm)"
+    },
+    "perfiles": {
+      "1-muy-seguro": {"desc": "lento y con mucho margen (sin probar)",
+                       "args": {"--vel": 120, "--espera": 2.0, "--parada-cm": 18, "--frenado-cm": 50, "--margen-lateral-mm": 80}},
+      "2-seguro": {"desc": "algo más lento y con más margen (sin probar)",
+                   "args": {"--vel": 160, "--espera": 2.0, "--parada-cm": 16, "--frenado-cm": 40, "--margen-lateral-mm": 65}},
+      "3-normal": {"desc": "valores por defecto, PROBADOS",
+                   "args": {"--vel": 200, "--espera": 2.0, "--parada-cm": 14, "--frenado-cm": 35, "--margen-lateral-mm": 50}},
+      "4-rapido": {"desc": "más rápido y espera más corta (sin probar)",
+                   "args": {"--vel": 250, "--espera": 1.0, "--parada-cm": 15, "--frenado-cm": 40, "--margen-lateral-mm": 50}},
+      "5-muy-rapido": {"desc": "mucho más rápido: frena antes (sin probar; más error de odometría)",
+                       "args": {"--vel": 300, "--espera": 0.5, "--parada-cm": 16, "--frenado-cm": 45, "--margen-lateral-mm": 50}}
+    }
+  }
+}

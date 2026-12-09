@@ -224,3 +224,9 @@ __marimo__/
 
 # Telemetría de las pruebas en el robot
 logs/
+
+# Escrito por scripts/desplegar.sh
+VERSION
+
+# Respuestas guardadas por scripts/cliente.py (en el robot)
+cliente.json

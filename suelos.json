@@ -17,10 +17,10 @@
     },
     "casa": {
       "track_mm": 106.0,
-      "fecha": "2026-12-03",
-      "nota": "Madera de casa, giros a 60 grados/s. DERECHA (4 giros de -90): con 113 se pasó ~30, con 104 corto ~20, con 106 casi perfecto. IZQUIERDA (4 giros de +90), vía exacta deducida de cada prueba: 106->103,2; 103,2->101,6; 101,6->102,4; 102->104,3. Media 103 (±1 mm = ±4-6 grados por vuelta: es el ruido del derrape). CONFIRMADO 2026-12-03: izquierda 103 -> 360,0 encoders, visto perfecto; derecha 106 -> 359,6 encoders, visto perfecto.",
-      "track_der_mm": 106.0,
-      "track_izq_mm": 103.0
+      "fecha": "2026-12-08",
+      "nota": "Madera de casa, pilas nuevas, ruedas limpias, giros a 60 grados/s con PWM de giro 1,0 y velocidad mínima 90 mm/s (tesoro.py --pwm-giro 1.0 --vel-min-giro 90). IZQUIERDA: 103 -> 355,4 encoders, corto ~10 (106,0); 106 -> 357,1 corto ~10 (109,1); 109,1 -> 358,7 pasado ~5 -> 107,6. DERECHA (con PWM 1,0): 109,1 -> 360,1 encoders, pasado ~15 -> 104,7. (Con PWM 0,80 la derecha daba 109,1 perfecto: más potencia = menos patinazo.) Antes (2026-12-03): izq 103, der 106.",
+      "track_der_mm": 104.7,
+      "track_izq_mm": 107.6
     },
     "casa_antiguo": {
       "track_mm": 113.0,

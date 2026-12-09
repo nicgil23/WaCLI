@@ -381,9 +381,21 @@ def _movimiento(a, que):
     with Drive(CFG) as robot:
         try:
             if que == "recto":
-                r = move_straight(robot, a.mm, a.vel, on_tick=tick)
-                print(f"\nResultado {r['result']}: avance {r['distance_mm']:.0f} mm de {a.mm:.0f} | "
-                      f"izq {r['left_mm']:.0f} der {r['right_mm']:.0f} | desvío de rumbo {r['heading_deg']:+.1f}°")
+                # Por defecto, distancia y velocidad REALES: se pasan a mm de encoder con la escala
+                # medida con cinta (cfg.distance_scale). Con --encoder, sin escalar (para recalibrarla:
+                # si no, se compararía la escala consigo misma).
+                k = 1.0 if a.encoder else (a.escala or CFG.distance_scale)
+                if k != 1.0:
+                    print(f"Escala de distancia {k:.3f}: {a.mm:.0f} mm reales = {a.mm / k:.0f} mm de encoder, "
+                          f"{a.vel:.0f} mm/s reales = {a.vel / k:.0f} de encoder")
+                r = move_straight(robot, a.mm / k, a.vel / k, on_tick=tick)
+                print(f"\nResultado {r['result']}: avance {r['distance_mm']:.0f} mm de encoder"
+                      + (f" = {r['distance_mm'] * k:.0f} mm reales estimados (pedido {a.mm:.0f})" if k != 1.0
+                         else f" de {a.mm:.0f}")
+                      + f" | izq {r['left_mm']:.0f} der {r['right_mm']:.0f} | desvío de rumbo {r['heading_deg']:+.1f}°")
+                if k != 1.0:
+                    print(f"Mide con cinta lo recorrido. Si no es {a.mm:.0f} mm, la escala correcta es "
+                          f"{k:.3f} × medido / {a.mm:.0f}")
             else:
                 r = turn(robot, a.grados, a.vel, on_tick=tick)
                 print(f"\nResultado {r['result']}: girado {r['angle_deg']:+.1f}° de {a.grados:+.1f}° "
@@ -665,9 +677,13 @@ def main():
     s.add_argument("--min", type=float, default=0.55, help="PWM inicial en el suelo")
     s.add_argument("--max", type=float, default=0.85, help="PWM máximo en el suelo (limita el recorrido)")
     s.set_defaults(fn=cmd_identificar)
-    s = sub.add_parser("recto", help="avanza MM milímetros en línea recta (negativo = atrás)")
-    s.add_argument("mm", type=float)
-    s.add_argument("vel", type=float, nargs="?", default=120.0, help="mm/s (por defecto 120)")
+    s = sub.add_parser("recto", help="avanza MM milímetros REALES en línea recta (negativo = atrás)")
+    s.add_argument("mm", type=float, help="mm reales (con la escala de distancia de config/suelos.json)")
+    s.add_argument("vel", type=float, nargs="?", default=120.0, help="mm/s reales (por defecto 120)")
+    s.add_argument("--encoder", action="store_true",
+                   help="MM en mm de encoder, sin escala (para volver a medir la escala con cinta)")
+    s.add_argument("--escala", type=float, default=None,
+                   help="escala de distancia a usar (por defecto la configurada en config.py)")
     s.set_defaults(fn=cmd_recto)
     s = sub.add_parser("girar", help="gira GRADOS sobre sí mismo (+ = izquierda)")
     s.add_argument("grados", type=float)

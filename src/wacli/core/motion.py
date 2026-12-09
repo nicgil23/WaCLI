@@ -285,9 +285,10 @@ def move_straight(drive, distance_mm, speed_mm_s=120.0, timeout_s=None, on_tick=
             "heading_deg": math.degrees((sR - sL) / track)}
 
 
-def turn(drive, angle_deg, speed_deg_s=90.0, timeout_s=None, on_tick=None, max_tries=4) -> dict:
+def turn(drive, angle_deg, speed_deg_s=90.0, timeout_s=None, on_tick=None, max_tries=4,
+         tol_deg=1.5) -> dict:
     """Gira `angle_deg` sobre sí mismo (+ = izquierda). Si al parar queda fuera de la
-    tolerancia (por la inercia), repite la corrección hasta `max_tries` veces.
+    tolerancia `tol_deg` (por la inercia), repite la corrección hasta `max_tries` veces.
 
     Girar sobre sí mismo necesita casi el 100 % de PWM: si se clava a mitad (ATASCO), se
     limpia el fallo y se reintenta mientras el intento anterior haya avanzado algo. Si un
@@ -297,7 +298,8 @@ def turn(drive, angle_deg, speed_deg_s=90.0, timeout_s=None, on_tick=None, max_t
     done_deg, tries, result = 0.0, 0, "OK"
     steps = []
     while tries < max_tries:
-        ctrl = TurnController(angle_deg - done_deg, speed_deg_s, track, v_min=c.v_min_mm_s)
+        ctrl = TurnController(angle_deg - done_deg, speed_deg_s, track,
+                              v_min=max(c.v_min_mm_s, c.pivot_v_min_mm_s), tol_deg=tol_deg)
         if abs(ctrl.target) <= ctrl.tol:
             break
         tries += 1
@@ -388,16 +390,19 @@ TURN_SPEED = 60.0   # °/s. A 90 °/s se pasaba y derrapaba más (patrulla 2026-
 
 
 def turn_safe(drive, angle_deg, speed_deg_s=TURN_SPEED, backoff_mm=50.0, max_recoveries=2,
-              on_step=None) -> dict:
+              on_step=None, tol_deg=1.5, max_tries=4) -> dict:
     """Giro con recuperación: si se atasca (las ruedas no avanzan, p. ej. tocando un
     obstáculo), limpia el fallo, RETROCEDE `backoff_mm` y gira lo que falta. Hasta
     `max_recoveries` veces. Si aun así no lo completa devuelve el resultado de fallo: quien
     llama NO debe seguir como si hubiera girado.
+    `tol_deg` y `max_tries` se pasan a turn() (precisión y correcciones de cada giro).
     Devuelve el dict de turn() con el ángulo total, más "recuperaciones" y "retrocedido_mm"."""
     total, pasos, intentos, retro = 0.0, [], 0, 0.0
     g = None
     for rec in range(max_recoveries + 1):
-        g = turn(drive, angle_deg - total, speed_deg_s)
+        if rec and abs(angle_deg - total) <= tol_deg:
+            break
+        g = turn(drive, angle_deg - total, speed_deg_s, max_tries=max_tries, tol_deg=tol_deg)
         wait_stopped(drive)
         total += g["angle_deg"]
         pasos += g["steps"]
@@ -411,7 +416,7 @@ def turn_safe(drive, angle_deg, speed_deg_s=TURN_SPEED, backoff_mm=50.0, max_rec
         wait_stopped(drive)
         drive.clear_fault()
         retro += r["distance_mm"]
-    tol = 2.0
+    tol = max(2.0, tol_deg)
     result = g["result"] if abs(angle_deg - total) > tol else (
         "OK" if g["result"].startswith("OK") else "OK_APROX")
     return {"result": result, "angle_deg": total, "error_deg": angle_deg - total,

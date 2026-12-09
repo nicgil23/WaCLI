@@ -44,3 +44,21 @@ class Motor:
         self.coast()
         for dev in (self._en, self._fwd, self._bwd):
             dev.close()
+
+
+def rueda_libre_y_soltar(motores) -> None:
+    """Pone los motores en rueda libre (EN, IN_A, IN_B a 0) con lgpio directo y SUELTA los pines.
+
+    No usar Motor (gpiozero) para esto en un proceso que sigue vivo, como el cliente: su close()
+    deja los pines reservados y el siguiente programa que mueve el robot falla con 'GPIO busy'
+    (2026-12-09: «Girar 360» lanzado desde el cliente tras otro programa).
+    Lanza una excepción si algún pin lo tiene otro programa (que entonces es quien manda)."""
+    import lgpio
+    h = lgpio.gpiochip_open(0)
+    try:
+        for m in motores:
+            for pin in (m.pin_en, m.pin_in_a, m.pin_in_b):
+                lgpio.gpio_claim_output(h, pin, 0)
+                lgpio.gpio_free(h, pin)
+    finally:
+        lgpio.gpiochip_close(h)
